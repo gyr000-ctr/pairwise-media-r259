@@ -31,6 +31,16 @@ def main():
     print("throughput=%.2f MB/s" % ((total / 1048576.0) / dt))
     print("peak=%.1f KiB" % (peak / 1024.0))
 
+    for step in (1, 5, 13, 4096):
+        bs = cases.blocks(data, step)
+        t0 = time.perf_counter()
+        acc = WeightedReducer()
+        for b in bs:
+            acc.push(b)
+        acc.finish()
+        dt = time.perf_counter() - t0
+        print("  step=%-5d throughput=%.2f MB/s" % (step, (total / 1048576.0) / dt))
+
 
 if __name__ == "__main__":
     main()

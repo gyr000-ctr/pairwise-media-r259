@@ -11,6 +11,29 @@ cd q25_shard_weight && python check.py          # 验收（功能 + 两条指标
 cd q25_shard_weight && python bench.py          # 只看指标
 ```
 
+## 实现与指标
+
+`core/core.py` 用常数内存保存「锚点坐标」下的精确可加量：
+
+- `S = Σw`（Python int，精确、不溢出）；
+- `T = Σw·(x-A)`、`V = Σw·(x-A)²`，A 为状态内首个被接纳样本，用 double-double
+  （Dekker 乘积 + TwoSum + fsum 归一化，约 106 位有效位）逐样本累加；
+- `mean = A + T/S`、`m2 = V - T²/S`，抵消只发生在数据自身尺度内，不随切块方式漂移。
+
+跨块残片留在 `_tail` 与下一块续接；`merge` 用恒等式把对方的 (T, V) 换到本状态锚点
+（锚点差与每样本 `x-A` 都用 TwoSum 取精确差值），因此乱序合并、重复并入、
+逐条喂入与单线程结果一致到 double-double 末位。push / snapshot / merge / finish
+各自加锁，`merge` 按 id 顺序取锁避免死锁。
+
+实测（本机 CPython 3.12）：
+
+- 峰值常驻约 0.5–1.2 KiB（门槛 2 KB）；逐字节切块与 4096 字节切块同样在此量级；
+- 与 `Fraction` 精确参考相比，`mean`、`m2` 的相对误差在 0（完全一致的舍入）
+  到 1e-15 之间，门槛 1e-12 / 1e-13 两档都以数量级以上的余量通过；
+- 吞吐 4096 字节块约 15–19 MB/s，逐字节切块约 3 MB/s；
+- 畸形输入（零权重、NaN/±inf、超 1e308、非字节块、尾部残片、重复分片）
+  只计入 `rejected`，不抛异常、不越界，之后仍可继续 push / merge / finish。
+
 ## 字段
 
 - 所属领域：AI Infra 与底层算法
